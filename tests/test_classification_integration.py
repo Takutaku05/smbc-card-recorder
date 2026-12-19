@@ -148,5 +148,5 @@ class TestClassificationIntegration:
         with patch("src.mailSystem.mailDisco.MailDisco"):
             assert mailSystem.sheet("2026/11/27 12:00", "コンビニ", 300) is True
 
-        ws.append_row.assert_called_once_with(["2026/11/27 12:00", "コンビニ", 300, ""])
+        ws.append_row.assert_called_once_with(["2026/11/27 12:00", "コンビニ", 300, None])
         assert mailSystem._current_history.format_examples() == []
