@@ -19,7 +19,6 @@ import pytest
 logging.getLogger("smbc_card_recorder").addHandler(logging.NullHandler())
 
 import src.mailSystem as mailSystem  # noqa: E402
-from src.purpose import Purpose
 
 
 def encode_b64url(text: str, encoding: str = "utf-8", strip_padding: bool = False) -> str:
@@ -56,13 +55,18 @@ def reset_global_state(monkeypatch, tmp_path):
     monkeypatch.setattr(mailSystem, "_last_saved_token_json", None)
     monkeypatch.setattr(mailSystem, "_refresh_error_notified", False)
 
-    # Purpose のクラス変数キャッシュをリセット
-    monkeypatch.setattr(Purpose, "_category_map", None)
-    monkeypatch.setattr(Purpose, "_category_mtime", None)
+    monkeypatch.setattr(mailSystem, "_category_manager", None)
+    monkeypatch.setattr(mailSystem, "_classifier", None)
+    monkeypatch.setattr(mailSystem, "_current_history", None)
+    monkeypatch.setattr(mailSystem, "_history_loaded_for_job", False)
 
-    # load_dotenv() で .env から読み込まれた実 Webhook URL を隔離し、
-    # モック漏れがあっても実 Discord チャンネルへ送信されないようにする
+    # load_dotenv() で .env から読み込まれた実 Webhook URL・Gemini 設定を隔離し、
+    # モック漏れがあっても実 Discord チャンネルや実 Gemini API へ送信されないようにする
     monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_CONFIDENCE_THRESHOLD", raising=False)
+    monkeypatch.delenv("CATEGORY_SHEET_NAME", raising=False)
 
     yield
 

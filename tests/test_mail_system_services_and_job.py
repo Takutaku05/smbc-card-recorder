@@ -7,9 +7,10 @@ import gspread
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 
+import src.category_sheet as category_sheet
+import src.classifier as classifier
 import src.mailDisco as mailDisco
 import src.mailSystem as mailSystem
-import src.purpose as purpose_module
 from tests.conftest import encode_b64url, expected_earliest_after, run_main_block
 
 
@@ -341,16 +342,7 @@ class TestCheckMailJob:
 
 
 class TestEndToEndFlow:
-    def test_full_pipeline_from_gmail_to_sheet_discord_and_dedup_on_second_run(self, monkeypatch, tmp_path):
-        fake_src = tmp_path / "src"
-        fake_src.mkdir()
-        config_dir = tmp_path / "config"
-        config_dir.mkdir()
-        (config_dir / "categories.csv").write_text(
-            "スーパーA,コンビニC\nレストランA\nドラッグストアA\nJR東日本\nAmazon\n",
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(purpose_module, "__file__", str(fake_src / "purpose.py"))
+    def test_full_pipeline_from_gmail_to_sheet_discord_and_dedup_on_second_run(self, monkeypatch):
         monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/e2e/token")
 
         email_text = (
@@ -377,11 +369,112 @@ class TestEndToEndFlow:
         ]
         spreadsheet = MagicMock()
         spreadsheet.worksheet.return_value = ws
+        spreadsheet.fetch_sheet_metadata.side_effect = [
+            {
+                "sheets": [
+                    {
+                        "properties": {
+                            "title": "11月",
+                            "sheetId": 11,
+                            "gridProperties": {"rowCount": 50},
+                        }
+                    },
+                    {
+                        "properties": {
+                            "title": "分類",
+                            "sheetId": 99,
+                            "gridProperties": {"rowCount": 20},
+                        }
+                    },
+                ]
+            },
+            {
+                "sheets": [
+                    {
+                        "data": [
+                            {
+                                "rowData": [
+                                    {
+                                        "values": [
+                                            {"formattedValue": "食費"},
+                                            {"formattedValue": "食材"},
+                                            {"effectiveValue": {"boolValue": True}},
+                                        ]
+                                    },
+                                    {
+                                        "values": [
+                                            {"formattedValue": "その他"},
+                                            {"formattedValue": "その他"},
+                                            {"effectiveValue": {"boolValue": True}},
+                                        ]
+                                    },
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            # 2回目の check_mail_job() での同期
+            {
+                "sheets": [
+                    {
+                        "properties": {
+                            "title": "11月",
+                            "sheetId": 11,
+                            "gridProperties": {"rowCount": 50},
+                        }
+                    },
+                    {
+                        "properties": {
+                            "title": "分類",
+                            "sheetId": 99,
+                            "gridProperties": {"rowCount": 20},
+                        }
+                    },
+                ]
+            },
+            {
+                "sheets": [
+                    {
+                        "data": [
+                            {
+                                "rowData": [
+                                    {
+                                        "values": [
+                                            {"formattedValue": "食費"},
+                                            {"formattedValue": "食材"},
+                                            {"effectiveValue": {"boolValue": True}},
+                                        ]
+                                    },
+                                    {
+                                        "values": [
+                                            {"formattedValue": "その他"},
+                                            {"formattedValue": "その他"},
+                                            {"effectiveValue": {"boolValue": True}},
+                                        ]
+                                    },
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+        ]
+        spreadsheet.values_batch_get.return_value = {"valueRanges": []}
         gc = MagicMock()
         gc.open_by_key.return_value = spreadsheet
 
+        fake_client = MagicMock()
+        fake_client.decisions.create.return_value = MagicMock(
+            answers={"cat": MagicMock(choice="食費", confidence=0.95)}
+        )
+
         mailSystem.gmail_service = gmail
         mailSystem.gc = gc
+        mailSystem._category_manager = category_sheet.CategorySheetManager()
+        mailSystem._classifier = classifier.PurposeClassifier(
+            api_key=None, client=fake_client
+        )
 
         with patch.object(mailDisco._default_session, "post", return_value=MagicMock(ok=True, status_code=204)) as mock_post:
             mailSystem.check_mail_job()

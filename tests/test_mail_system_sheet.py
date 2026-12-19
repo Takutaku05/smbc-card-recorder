@@ -44,9 +44,8 @@ class TestSheetWriting:
         gc, spreadsheet = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value="食費"), \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
-            mock_purpose_cls.return_value.judge.return_value = "食費"
             result = mailSystem.sheet("2026/11/05 12:00", "スーパーA", 1200)
 
         assert result is True
@@ -72,13 +71,12 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({"5月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value=""), \
              patch("src.mailSystem.mailDisco.MailDisco"):
-            mock_purpose_cls.return_value.judge.return_value = None
             assert mailSystem.sheet("2026/05/10 09:00", "未知の店", 500) is True
 
         ws.update.assert_called_once_with(
-            values=[["2026/05/10 09:00", "未知の店", 500, None]],
+            values=[["2026/05/10 09:00", "未知の店", 500, ""]],
             range_name="A3:D3",
         )
 
@@ -93,9 +91,8 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value="交通費"), \
              patch("src.mailSystem.mailDisco.MailDisco"):
-            mock_purpose_cls.return_value.judge.return_value = "交通費"
             assert mailSystem.sheet("2026/11/05 12:00", "JR東日本", 300) is True
 
         ws.append_row.assert_called_once_with(["2026/11/05 12:00", "JR東日本", 300, "交通費"])
@@ -110,9 +107,8 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value="食費"), \
              patch("src.mailSystem.mailDisco.MailDisco"):
-            mock_purpose_cls.return_value.judge.return_value = "食費"
             assert mailSystem.sheet("2026/11/05 12:00", "スーパーA", 400) is True
 
         ws.append_row.assert_called_once_with(["2026/11/05 12:00", "スーパーA", 400, "食費"])
@@ -124,9 +120,8 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value="その他"), \
              patch("src.mailSystem.mailDisco.MailDisco"):
-            mock_purpose_cls.return_value.judge.return_value = "その他"
             assert mailSystem.sheet("2026/11/05 12:00", "Amazon", 999) is True
 
         ws.append_row.assert_called_once_with(["2026/11/05 12:00", "Amazon", 999, "その他"])
@@ -138,9 +133,8 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value="食費"), \
              patch("src.mailSystem.mailDisco.MailDisco"):
-            mock_purpose_cls.return_value.judge.return_value = "食費"
             with caplog.at_level(logging.WARNING, logger="smbc_card_recorder.src.mailSystem"):
                 assert mailSystem.sheet("2026/11/05 12:00", "スーパーA", 1000) is True
 
@@ -152,13 +146,13 @@ class TestSheetWriting:
         gc, spreadsheet = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose") as mock_classify, \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
             result = mailSystem.sheet("N/A", "スーパーA", 1000)
 
         assert result == mailSystem.SHEET_SKIPPED
         spreadsheet.worksheet.assert_not_called()
-        mock_purpose_cls.assert_not_called()
+        mock_classify.assert_not_called()
         mock_disco_cls.assert_called_once_with(
             "⚠️ 以下の項目を抽出できなかったため記録を中止しました: 利用日\n"
             "利用日: N/A / 利用先: スーパーA / 金額: 1000"
@@ -170,13 +164,13 @@ class TestSheetWriting:
         gc, spreadsheet = _make_mock_gc({"Sheet1": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose") as mock_classify, \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
             result = mailSystem.sheet("2026/11/05 12:00", "N/A", 1000)
 
         assert result == mailSystem.SHEET_SKIPPED
         spreadsheet.worksheet.assert_not_called()
-        mock_purpose_cls.assert_not_called()
+        mock_classify.assert_not_called()
         mock_disco_cls.assert_called_once_with(
             "⚠️ 以下の項目を抽出できなかったため記録を中止しました: 利用先\n"
             "利用日: 2026/11/05 12:00 / 利用先: N/A / 金額: 1000"
@@ -188,13 +182,13 @@ class TestSheetWriting:
         gc, spreadsheet = _make_mock_gc({"Sheet1": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose") as mock_classify, \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
             result = mailSystem.sheet("2026/11/05 12:00", "レストランA", "N/A")
 
         assert result == mailSystem.SHEET_SKIPPED
         spreadsheet.worksheet.assert_not_called()
-        mock_purpose_cls.assert_not_called()
+        mock_classify.assert_not_called()
         mock_disco_cls.assert_called_once_with(
             "⚠️ 以下の項目を抽出できなかったため記録を中止しました: 利用金額\n"
             "利用日: 2026/11/05 12:00 / 利用先: レストランA / 金額: N/A"
@@ -206,7 +200,7 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose"), \
+        with patch("src.mailSystem._classify_purpose"), \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
             result = mailSystem.sheet("N/A", "N/A", "N/A")
 
@@ -222,9 +216,8 @@ class TestSheetWriting:
         gc, spreadsheet = _make_mock_gc({"Sheet1": ws_fallback})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value="食費"), \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
-            mock_purpose_cls.return_value.judge.return_value = "食費"
             assert mailSystem.sheet("2026/11/05 12:00", "スーパーA", 500) is True
 
         assert spreadsheet.worksheet.call_args_list[0].args == ("11月",)
@@ -237,12 +230,12 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose") as mock_classify, \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
             with caplog.at_level(logging.ERROR, logger="smbc_card_recorder.src.mailSystem"):
                 assert mailSystem.sheet("2026/11/05 12:00", "スーパーA", 500) is False
 
-        mock_purpose_cls.assert_not_called()
+        mock_classify.assert_not_called()
         mock_disco_cls.assert_called_once()
         assert "ワークシート 'Sheet1' も見つかりません" in caplog.text
 
@@ -265,9 +258,8 @@ class TestSheetWriting:
         gc, _ = _make_mock_gc({"11月": ws})
         mailSystem.gc = gc
 
-        with patch("src.mailSystem.purpose.Purpose") as mock_purpose_cls, \
+        with patch("src.mailSystem._classify_purpose", return_value="食費"), \
              patch("src.mailSystem.mailDisco.MailDisco") as mock_disco_cls:
-            mock_purpose_cls.return_value.judge.return_value = "食費"
             with caplog.at_level(logging.ERROR, logger="smbc_card_recorder.src.mailSystem"):
                 assert mailSystem.sheet("2026/11/05 12:00", "スーパーA", 500) is False
 

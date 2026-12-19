@@ -22,7 +22,8 @@ PR と `main` / `develop` への push では `.github/workflows/tests.yml` が P
 | `test_mail_system_state.py` | `last_run_time.json`（UTC aware）/ `processed_message_ids.json`（パージ・移行・アトミック保存） |
 | `test_mail_system_services_and_job*.py` | 認証初期化、定期ジョブ（ページング・昇順処理・リトライ・状態保存・ログ） |
 | `test_main_entrypoint_extra.py` | `__main__` の起動シーケンス、スケジュール登録、メインループ、SIGTERM |
-| `test_purpose.py` / `test_mail_disco.py` / `test_logger_config.py` / `test_support_modules_extra.py` | 補助モジュール（NFKC/部分一致/BOM/CP932、429リトライ/2000文字制限、0600ログ権限） |
+| `test_category_sheet.py` / `test_classifier.py` / `test_classification_integration.py` | 「分類」シート読み取り・初回作成・プルダウン同期・履歴集計・Gemini Decision 2 自動分類・統合テスト |
+| `test_mail_disco.py` / `test_logger_config.py` / `test_support_modules_extra.py` | 補助モジュール（429リトライ/2000文字制限、0600ログ権限） |
 | `test_config_contracts.py` | 定数・最小権限スコープ・環境変数名・設定サンプル・`.gitignore` の契約 |
 | `test_issue13_*.py` 〜 `test_issue35_*.py` | 各 Issue（#13〜#17, #19〜#25, #27, #29, #30, #32〜#35）の個別回帰テスト |
 | `test_pr58_review_fixes.py` | PR #58 レビュー指摘への対応（Sheets 再試行上限、送信済み・下書き除外と検索範囲の上限、失敗メールの再試行打ち切り、SIGTERM の安全な停止、整形済み HTML、権限変更失敗時の継続） |

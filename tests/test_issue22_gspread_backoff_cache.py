@@ -33,12 +33,8 @@ import gspread as _gspread
 from src import mailSystem
 
 
-class _DummyPurpose:
-    def __init__(self, location):
-        self.location = location
-
-    def judge(self):
-        return "食費"
+def _dummy_classify(*_args, **_kwargs):
+    return "食費"
 
 
 def test_initialize_services_uses_backoff_http_client(tmp_path, monkeypatch):
@@ -80,7 +76,7 @@ def test_sheet_caches_spreadsheet_and_worksheets(monkeypatch):
     monkeypatch.setattr(mailSystem, "_cached_spreadsheet_id", None)
     monkeypatch.setattr(mailSystem, "_cached_spreadsheet", None)
     monkeypatch.setattr(mailSystem, "_worksheet_cache", {})
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
     monkeypatch.setattr(mailSystem.mailDisco, "MailDisco", MagicMock())
 
     assert mailSystem.sheet("2026/01/05 12:00", "店A", 100) is True
@@ -108,7 +104,7 @@ def test_sheet_invalidates_cache_when_gc_or_spreadsheet_id_changes(monkeypatch):
     monkeypatch.setattr(mailSystem, "_cached_spreadsheet_id", None)
     monkeypatch.setattr(mailSystem, "_cached_spreadsheet", None)
     monkeypatch.setattr(mailSystem, "_worksheet_cache", {})
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
     monkeypatch.setattr(mailSystem.mailDisco, "MailDisco", MagicMock())
 
     assert mailSystem.sheet("2026/01/05 12:00", "店A", 100) is True
@@ -144,7 +140,7 @@ def test_cache_cleared_after_write_failure():
     ms._worksheet_cache = {}
 
     import unittest.mock as um
-    with um.patch.object(ms.mailDisco, "MailDisco"), um.patch.object(ms.purpose, "Purpose"):
+    with um.patch.object(ms.mailDisco, "MailDisco"), um.patch.object(ms, "_classify_purpose", return_value="食費"):
         assert ms.sheet("2026/11/27 10:00", "店", 100) is False
         assert ms._cached_spreadsheet is None
         assert ms._worksheet_cache == {}

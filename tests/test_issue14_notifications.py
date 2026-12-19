@@ -29,12 +29,8 @@ import gspread as _gspread
 from src import mailSystem
 
 
-class _DummyPurpose:
-    def __init__(self, location):
-        self.location = location
-
-    def judge(self):
-        return "食費"
+def _dummy_classify(*_args, **_kwargs):
+    return "食費"
 
 
 def _setup_discord_recorder(monkeypatch, events):
@@ -69,7 +65,7 @@ def test_update_success_sends_notification_after_write(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is True
     assert events == [
@@ -97,7 +93,7 @@ def test_append_success_sends_notification_after_write(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is True
     assert events[0] == ("append_row",)
@@ -119,7 +115,7 @@ def test_update_failure_never_sends_success_notification(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is False
     assert len(messages) == 1
@@ -165,7 +161,7 @@ def test_fallback_to_sheet1_notifies_only_after_write(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is True
     assert events[0] == ("append_row",)
@@ -193,7 +189,7 @@ def test_fallback_to_sheet1_write_error_sends_failure_not_fallback_success(monke
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is False
     assert len(messages) == 1

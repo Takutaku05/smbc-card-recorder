@@ -1,8 +1,6 @@
-"""purpose / mailDisco / logger_config の追加回帰テスト（ログ出力内容・フォーマッタ・ファイル読み込み条件）。"""
+"""mailDisco / logger_config の追加回帰テスト（ログ出力内容・フォーマッタ・ファイル読み込み条件）。"""
 
-import builtins
 import logging
-import os
 import re
 import sys
 from logging.handlers import TimedRotatingFileHandler
@@ -13,138 +11,9 @@ import requests
 
 import src.logger_config as logger_config
 import src.mailDisco as mailDisco
-import src.purpose as purpose_module
 from src.mailDisco import MailDisco
-from src.purpose import Purpose
 
-PURPOSE_LOGGER = "smbc_card_recorder.src.purpose"
 DISCO_LOGGER = "smbc_card_recorder.src.mailDisco"
-
-
-def _setup_csv(monkeypatch, tmp_path, content):
-    (tmp_path / "src").mkdir(exist_ok=True)
-    (tmp_path / "config").mkdir(exist_ok=True)
-    path = tmp_path / "config" / "categories.csv"
-    path.write_text(content, encoding="utf-8")
-    monkeypatch.setattr(
-        purpose_module, "__file__", str(tmp_path / "src" / "purpose.py")
-    )
-    return path
-
-
-class TestPurposeExtra:
-    def test_reads_config_categories_csv_relative_to_repo_with_utf8_sig(
-        self, monkeypatch, tmp_path
-    ):
-        path = _setup_csv(monkeypatch, tmp_path, "店\n")
-        real_open = builtins.open
-        seen = []
-
-        def _spy(file, *args, **kwargs):
-            seen.append((str(file), args, kwargs))
-            return real_open(file, *args, **kwargs)
-
-        with patch("builtins.open", side_effect=_spy):
-            Purpose("店")
-        assert seen == [(str(path), (), {"mode": "r", "encoding": "utf-8-sig"})]
-
-    def test_missing_file_is_warning_not_error_and_open_not_attempted(
-        self, monkeypatch, tmp_path, caplog
-    ):
-        (tmp_path / "src").mkdir()
-        monkeypatch.setattr(
-            purpose_module, "__file__", str(tmp_path / "src" / "purpose.py")
-        )
-        with (
-            patch("builtins.open") as mock_open,
-            caplog.at_level(logging.DEBUG, logger=PURPOSE_LOGGER),
-        ):
-            Purpose("店")
-        mock_open.assert_not_called()
-        assert [r.levelno for r in caplog.records] == [logging.WARNING]
-        assert (
-            caplog.records[0].getMessage()
-            == "カテゴリファイル 'categories.csv' が見つかりません。"
-        )
-
-    def test_load_logs_count(self, monkeypatch, tmp_path, caplog):
-        _setup_csv(monkeypatch, tmp_path, "a,b\nc\n")
-        with caplog.at_level(logging.INFO, logger=PURPOSE_LOGGER):
-            Purpose("a")
-        assert "カテゴリ定義をロードしました: 3件" in [
-            r.getMessage() for r in caplog.records
-        ]
-
-    def test_load_logs_count_zero_for_empty_csv(self, monkeypatch, tmp_path, caplog):
-        _setup_csv(monkeypatch, tmp_path, "")
-        with caplog.at_level(logging.INFO, logger=PURPOSE_LOGGER):
-            assert Purpose("a").judge() is None
-        assert Purpose._category_map == {}
-        assert "カテゴリ定義をロードしました: 0件" in [
-            r.getMessage() for r in caplog.records
-        ]
-
-    def test_skipped_row_warning_contains_row_content(
-        self, monkeypatch, tmp_path, caplog
-    ):
-        _setup_csv(monkeypatch, tmp_path, "1\n2\n3\n4\n5\n超過A,超過B\n")
-        with caplog.at_level(logging.WARNING, logger=PURPOSE_LOGGER):
-            Purpose("1")
-        messages = [r.getMessage() for r in caplog.records]
-        assert (
-            "6行目のデータはカテゴリ定義がないためスキップされました: ['超過A', '超過B']"
-            in messages
-        )
-
-    def test_read_error_logged_with_traceback(self, monkeypatch, tmp_path, caplog):
-        path = _setup_csv(monkeypatch, tmp_path, "")
-        path.write_bytes(b"\x81\x00\xff\xfe")
-        with caplog.at_level(logging.ERROR, logger=PURPOSE_LOGGER):
-            Purpose("x")
-        rec = [r for r in caplog.records if r.levelno == logging.ERROR]
-        assert len(rec) == 1
-        assert rec[0].exc_info and rec[0].exc_info[0] is not None
-        assert rec[0].getMessage() == "カテゴリ定義ファイルの読み込み中にエラーが発生しました"
-
-    def test_quoted_csv_cells_with_commas(self, monkeypatch, tmp_path):
-        _setup_csv(monkeypatch, tmp_path, '"店A, 本店",店B\n')
-        assert Purpose("店A, 本店").judge() == "食費"
-        assert Purpose("店B").judge() == "食費"
-
-    def test_judge_logs_hit_and_miss(self, monkeypatch, tmp_path, caplog):
-        _setup_csv(monkeypatch, tmp_path, "スーパーA\n")
-        with caplog.at_level(logging.INFO, logger=PURPOSE_LOGGER):
-            Purpose("スーパーA").judge()
-            Purpose("不明店").judge()
-        messages = [r.getMessage() for r in caplog.records]
-        assert "'スーパーA' は 食費 カテゴリに属します。" in messages
-        assert "'不明店' はどのカテゴリにも見つかりませんでした。" in messages
-
-    def test_judge_with_non_string_location(self, monkeypatch, tmp_path):
-        _setup_csv(monkeypatch, tmp_path, "100\n")
-        assert Purpose(None).judge() is None
-        assert Purpose(100).judge() is None
-
-    def test_location_is_stored(self, monkeypatch, tmp_path):
-        _setup_csv(monkeypatch, tmp_path, "")
-        assert Purpose("店").location == "店"
-
-    def test_cache_reused_when_mtime_unchanged_and_reloaded_when_mtime_changes(
-        self, monkeypatch, tmp_path
-    ):
-        path = _setup_csv(monkeypatch, tmp_path, "旧店\n")
-        os.utime(path, (1000, 1000))
-        assert Purpose("旧店").judge() == "食費"
-
-        # mtime が同じままならキャッシュを維持
-        path.write_text("新店\n", encoding="utf-8")
-        os.utime(path, (1000, 1000))
-        assert Purpose("新店").judge() is None
-        assert Purpose("旧店").judge() == "食費"
-
-        # mtime が変化すると自動で再読み込みされる（Issue #29）
-        os.utime(path, (2000, 2000))
-        assert Purpose("新店").judge() == "食費"
 
 
 class TestMailDiscoExtra:
