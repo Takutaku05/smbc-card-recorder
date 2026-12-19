@@ -5,7 +5,6 @@
 Gmail検索クエリ、OAuthスコープ、ロガー名など）が意図せず変わらないことを保証する。
 """
 
-import csv
 import json
 import re
 from pathlib import Path
@@ -14,13 +13,12 @@ import pytest
 
 import src.logger_config as logger_config
 import src.mailSystem as mailSystem
-import src.purpose as purpose_module
-from src.purpose import Purpose
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_FILES = [
     "src/mailSystem.py",
-    "src/purpose.py",
+    "src/category_sheet.py",
+    "src/classifier.py",
     "src/mailDisco.py",
     "src/logger_config.py",
 ]
@@ -68,6 +66,14 @@ class TestModuleConstants:
             "SPREADSHEET_ID",
             "DISCORD_WEBHOOK_URL",
         }
+        cat_source = (REPO_ROOT / "src/category_sheet.py").read_text(encoding="utf-8")
+        assert _getenv_names(cat_source) == {"CATEGORY_SHEET_NAME"}
+        cls_source = (REPO_ROOT / "src/classifier.py").read_text(encoding="utf-8")
+        assert _getenv_names(cls_source) == {
+            "GEMINI_API_KEY",
+            "GEMINI_MODEL",
+            "GEMINI_CONFIDENCE_THRESHOLD",
+        }
         disco_source = (REPO_ROOT / "src/mailDisco.py").read_text(encoding="utf-8")
         assert _getenv_names(disco_source) == {"DISCORD_WEBHOOK_URL"}
 
@@ -85,7 +91,8 @@ class TestModuleConstants:
         "module,expected",
         [
             ("src.mailSystem", "smbc_card_recorder.src.mailSystem"),
-            ("src.purpose", "smbc_card_recorder.src.purpose"),
+            ("src.category_sheet", "smbc_card_recorder.src.category_sheet"),
+            ("src.classifier", "smbc_card_recorder.src.classifier"),
             ("src.mailDisco", "smbc_card_recorder.src.mailDisco"),
         ],
     )
@@ -114,7 +121,15 @@ class TestEnvExample:
         for rel in SRC_FILES:
             used |= _getenv_names((REPO_ROOT / rel).read_text(encoding="utf-8"))
 
-        assert used == {"SERVICE_ACCOUNT_FILE", "SPREADSHEET_ID", "DISCORD_WEBHOOK_URL"}
+        assert used == {
+            "SERVICE_ACCOUNT_FILE",
+            "SPREADSHEET_ID",
+            "DISCORD_WEBHOOK_URL",
+            "GEMINI_API_KEY",
+            "GEMINI_MODEL",
+            "GEMINI_CONFIDENCE_THRESHOLD",
+            "CATEGORY_SHEET_NAME",
+        }
         assert used <= env_keys
 
     def test_env_example_service_account_points_into_config_dir(self):
@@ -155,34 +170,6 @@ class TestConfigExamples:
         assert data["type"] == "service_account"
         for key in ("client_email", "private_key", "token_uri"):
             assert key in data
-
-    def test_categories_example_has_one_row_per_category(self):
-        with open(
-            REPO_ROOT / "config" / "categories.csv.example", encoding="utf-8"
-        ) as f:
-            rows = list(csv.reader(f))
-        assert len(rows) == len(Purpose.CATEGORY_ORDER)
-        assert all(any(cell.strip() for cell in row) for row in rows)
-
-    def test_categories_example_loads_through_purpose(self, monkeypatch, tmp_path):
-        """サンプルCSVを categories.csv として配置したとき、Purpose が全行を正しく分類できること。"""
-        (tmp_path / "src").mkdir()
-        (tmp_path / "config").mkdir()
-        (tmp_path / "config" / "categories.csv").write_bytes(
-            (REPO_ROOT / "config" / "categories.csv.example").read_bytes()
-        )
-        monkeypatch.setattr(
-            purpose_module, "__file__", str(tmp_path / "src" / "purpose.py")
-        )
-
-        with open(
-            REPO_ROOT / "config" / "categories.csv.example", encoding="utf-8"
-        ) as f:
-            rows = list(csv.reader(f))
-        for category, row in zip(Purpose.CATEGORY_ORDER, rows):
-            for store in row:
-                if store.strip():
-                    assert Purpose(store.strip()).judge() == category
 
 
 class TestGitignoreProtectsSecrets:

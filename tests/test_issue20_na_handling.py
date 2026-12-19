@@ -26,12 +26,8 @@ except ImportError:
 from src import mailSystem
 
 
-class _DummyPurpose:
-    def __init__(self, location):
-        self.location = location
-
-    def judge(self):
-        return "食費"
+def _dummy_classify(*_args, **_kwargs):
+    return "食費"
 
 
 def _setup_sheet_mocks(monkeypatch):
@@ -52,7 +48,7 @@ def _setup_sheet_mocks(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
     monkeypatch.setattr(mailSystem.mailDisco, "MailDisco", _Recorder)
     return worksheet, sent
 

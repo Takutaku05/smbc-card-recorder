@@ -33,9 +33,8 @@ def _ws(values):
 
 @pytest.fixture
 def purpose_food():
-    with patch("src.mailSystem.purpose.Purpose") as cls:
-        cls.return_value.judge.return_value = "食費"
-        yield cls
+    with patch("src.mailSystem._classify_purpose", return_value="食費") as fn:
+        yield fn
 
 
 @pytest.fixture
@@ -132,12 +131,12 @@ class TestEmptyRowSearch:
 class TestSheetInputsAndCalls:
     def test_purpose_receives_location_and_judge_result_goes_to_column_d(self, disco):
         ws = _ws([])
-        mailSystem.gc, _ = _gc_with({"11月": ws})
-        with patch("src.mailSystem.purpose.Purpose") as cls:
-            cls.return_value.judge.return_value = "交通費"
+        mailSystem.gc, spreadsheet = _gc_with({"11月": ws})
+        with patch("src.mailSystem._classify_purpose", return_value="交通費") as fn:
             mailSystem.sheet("2026/11/05 12:00", "JR東日本", 210)
-        cls.assert_called_once_with("JR東日本")
-        cls.return_value.judge.assert_called_once_with()
+        fn.assert_called_once_with(
+            spreadsheet, "2026/11/05 12:00", "JR東日本", 210
+        )
         ws.append_row.assert_called_once_with(
             ["2026/11/05 12:00", "JR東日本", 210, "交通費"]
         )
@@ -185,7 +184,7 @@ class TestSheetNotificationsAndFallback:
         mailSystem.gc, _ = _gc_with({"11月": _ws([])})
         mailSystem.sheet("2026/11/05 12:00", "スーパーA", 100)
         assert disco.call_args_list == [
-            call("【正常に書き込みました】\nシート: 11月 (1行目)\n利用先: スーパーA\n金額: 100")
+            call("【正常に書き込みました】\n利用先: スーパーA")
         ]
         assert disco.return_value.send.call_count == 1
 

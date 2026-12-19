@@ -8,8 +8,9 @@ import html
 import re
 from dotenv import load_dotenv
 
+import src.category_sheet as category_sheet
+import src.classifier as classifier
 import src.mailDisco as mailDisco
-import src.purpose as purpose
 from src.logger_config import setup_logger
 
 import schedule
@@ -86,6 +87,10 @@ _worksheet_cache = {}
 _gmail_creds = None
 _last_saved_token_json = None
 _refresh_error_notified = False
+_category_manager = None
+_classifier = None
+_current_history = None
+_history_loaded_for_job = False
 
 # sheet() の戻り値: 抽出失敗(N/A)のため記録をスキップした（再試行しても結果が変わらないため処理済み扱いにする）
 SHEET_SKIPPED = "skipped"
@@ -722,12 +727,58 @@ def system(mes_body):
     return sheet(parsed["datetime"], parsed["location"], parsed["amount"])
 
 
+def _send_discord_notification(message):
+    """Discord Webhook へ通知を送信する。"""
+    mailDisco.MailDisco(message).send()
+
+
+def _get_spreadsheet():
+    """キャッシュされた Spreadsheet を返す（未取得・設定変更時は open_by_key で取得）。"""
+    global _cached_gc, _cached_spreadsheet_id, _cached_spreadsheet, _worksheet_cache
+    if (
+        _cached_spreadsheet is None
+        or _cached_gc is not gc
+        or _cached_spreadsheet_id != SPREADSHEET_ID
+    ):
+        spreadsheet = gc.open_by_key(SPREADSHEET_ID)
+        _cached_gc = gc
+        _cached_spreadsheet_id = SPREADSHEET_ID
+        _cached_spreadsheet = spreadsheet
+        _worksheet_cache = {}
+    return _cached_spreadsheet
+
+
+def _classify_purpose(spreadsheet, email_time, location, money):
+    """
+    「分類」シートと Gemini Decision 2 を使って用途カテゴリを判定する。
+
+    自動分類が無効・未初期化・選択肢が2件未満・API失敗時は空文字 ``""`` を返す。
+    """
+    global _current_history, _history_loaded_for_job
+    if _classifier is None or not _classifier.enabled or _category_manager is None:
+        return ""
+    categories = _category_manager.categories
+    if len(_category_manager.auto_categories) < 2:
+        return ""
+    if not _history_loaded_for_job:
+        _current_history = _category_manager.load_history(spreadsheet)
+        _history_loaded_for_job = True
+    return _classifier.classify(
+        location=location,
+        amount=money,
+        email_time=email_time,
+        categories=categories,
+        history=_current_history,
+        notify_fn=_send_discord_notification,
+    )
+
+
 def sheet(email_time, location, money):
     """
     抽出されたデータをGoogleスプレッドシートに書き込む。
 
     1. 抽出データに欠損（"N/A"）がある場合は警告し、Discordに通知を送る。
-    2. ``Purpose`` クラスを使用して、利用場所からカテゴリ（食費、交通費など）を自動判定する。
+    2. 「分類」シートと Gemini Decision 2 を使用して、利用場所からカテゴリを自動判定する。
     3. 対象月のシート（例: "11月"）が存在するか確認し、なければ "Sheet1" にフォールバックする。
     4. シートの空いている行を探してデータを追記する。
 
@@ -747,18 +798,7 @@ def sheet(email_time, location, money):
         return False
 
     try:
-        if (
-            _cached_spreadsheet is None
-            or _cached_gc is not gc
-            or _cached_spreadsheet_id != SPREADSHEET_ID
-        ):
-            spreadsheet = gc.open_by_key(SPREADSHEET_ID)
-            _cached_gc = gc
-            _cached_spreadsheet_id = SPREADSHEET_ID
-            _cached_spreadsheet = spreadsheet
-            _worksheet_cache = {}
-        else:
-            spreadsheet = _cached_spreadsheet
+        spreadsheet = _get_spreadsheet()
         missing_fields = []
         if email_time == "N/A":
             missing_fields.append("利用日")
@@ -785,7 +825,6 @@ def sheet(email_time, location, money):
 
         sheet_name = timesheet(email_time)
 
-        actual_sheet_name = sheet_name
         used_fallback_sheet = False
 
         try:
@@ -803,7 +842,6 @@ def sheet(email_time, location, money):
                 else:
                     worksheet = spreadsheet.worksheet("Sheet1")
                     _worksheet_cache["Sheet1"] = worksheet
-                actual_sheet_name = "Sheet1"
                 used_fallback_sheet = True
             except gspread.exceptions.WorksheetNotFound:
                 logger.error(
@@ -821,14 +859,17 @@ def sheet(email_time, location, money):
                 ).send()
             else:
                 mailDisco.MailDisco(
-                    f"【正常に書き込みました】\nシート: {actual_sheet_name} ({written_pos})\n利用先: {location}\n金額: {money}"
+                    f"【正常に書き込みました】\n利用先: {location}"
                 ).send()
 
-        purpose_instance = purpose.Purpose(location)
-        judged_purpose = purpose_instance.judge()
+        judged_purpose = _classify_purpose(spreadsheet, email_time, location, money)
 
-        # 常に4要素[日時, 場所, 金額, 用途]
+        # 常に4要素[日時, 場所, 金額, 用途]（未分類時は空文字）
         data_to_log = [email_time, location, money, judged_purpose]
+
+        def _record_in_history():
+            if judged_purpose and _current_history is not None:
+                _current_history.add(location, judged_purpose)
 
         all_values = []
         try:
@@ -839,6 +880,7 @@ def sheet(email_time, location, money):
                 e_get_values,
             )
             _append_row(worksheet, data_to_log)
+            _record_in_history()
             logger.info(
                 "ワークシートの値取得に失敗したため、最終行にデータ '%s' が追加されました。",
                 data_to_log,
@@ -849,6 +891,7 @@ def sheet(email_time, location, money):
         target_row_index = -1
         if not all_values:  # シートが完全に空の場合
             _append_row(worksheet, data_to_log)
+            _record_in_history()
             logger.info(
                 "シートが空だったため、1行目にデータ '%s' が追加されました。",
                 data_to_log,
@@ -861,6 +904,7 @@ def sheet(email_time, location, money):
 
         if target_row_index is None:  # A〜D列が空の行が見つからなかった場合
             _append_row(worksheet, data_to_log)
+            _record_in_history()
             logger.info(
                 "A〜D列が空の行が見つからなかったため、最終行にデータ '%s' が追加されました。",
                 data_to_log,
@@ -870,6 +914,7 @@ def sheet(email_time, location, money):
         else:
             range_to_update = f"A{target_row_index}:D{target_row_index}"
             worksheet.update(values=[data_to_log], range_name=range_to_update)
+            _record_in_history()
             logger.info(
                 "%d行目 (%s) にデータ '%s' が追加されました。",
                 target_row_index,
@@ -1165,7 +1210,9 @@ def initialize_services():
         _gmail_creds, \
         _last_saved_token_json, \
         _refresh_error_notified, \
-        _init_failure_transient
+        _init_failure_transient, \
+        _category_manager, \
+        _classifier
 
     logger.info("--- サービス初期化開始 ---")
     _init_failure_transient = False
@@ -1285,6 +1332,9 @@ def initialize_services():
         _cached_spreadsheet = spreadsheet
         _worksheet_cache = {}
         logger.info("Google スプレッドシートAPIに接続しました。")
+        _category_manager = category_sheet.CategorySheetManager.from_env()
+        _classifier = classifier.PurposeClassifier.from_env()
+        _category_manager.sync_safe(spreadsheet, notify_fn=_send_discord_notification)
     except FileNotFoundError:
         logger.error(
             "サービスアカウントファイル '%s' が見つかりません。 (.envファイルを確認してください)",
@@ -1329,18 +1379,31 @@ def check_mail_job():
     :return: なし
     :rtype: None
     """
-    global gc, gmail_service, processed_ids, _sheet_failure_notify_enabled
+    global \
+        gc, \
+        gmail_service, \
+        processed_ids, \
+        _sheet_failure_notify_enabled, \
+        _current_history, \
+        _history_loaded_for_job
 
     if gmail_service is None or gc is None:
         logger.error("サービスが初期化されていません。ジョブを実行できません。")
         return
 
+    _current_history = None
+    _history_loaded_for_job = False
     saved_in_loop = False
 
     logger.info(
         "--- %s: 定時メールチェック実行 ---",
         datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     )
+
+    if _category_manager is not None:
+        _category_manager.sync_safe(
+            spreadsheet_getter=_get_spreadsheet, notify_fn=_send_discord_notification
+        )
 
     current_check_time = datetime.datetime.now(datetime.timezone.utc)
     last_check_time = get_last_run_time()
@@ -1566,6 +1629,9 @@ def check_mail_job():
         logger.error("ジョブ実行で予期せぬエラーが発生しました: %s", e, exc_info=True)
         mailDisco.MailDisco("ジョブ実行で予期せぬエラーが発生しました").send()
         _persist_refreshed_token_if_needed()
+    finally:
+        _current_history = None
+        _history_loaded_for_job = False
 
     logger.info(
         "--- %s: メールチェック完了 ---",

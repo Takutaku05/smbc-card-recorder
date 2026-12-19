@@ -711,7 +711,7 @@ class TestAmbiguousAppend:
         mailSystem.gc = self._gc_with_ws(ws)
         with (
             patch("src.mailSystem.mailDisco.MailDisco") as disco,
-            patch("src.mailSystem.purpose.Purpose"),
+            patch("src.mailSystem._classify_purpose", return_value="食費"),
         ):
             result = mailSystem.sheet("2026/11/20 12:34", "スーパーA", 1000)
         assert result == mailSystem.SHEET_UNCERTAIN
@@ -726,7 +726,7 @@ class TestAmbiguousAppend:
         mailSystem.gc = self._gc_with_ws(ws)
         with (
             patch("src.mailSystem.mailDisco.MailDisco"),
-            patch("src.mailSystem.purpose.Purpose"),
+            patch("src.mailSystem._classify_purpose", return_value="食費"),
         ):
             assert mailSystem.sheet("2026/11/20 12:34", "スーパーA", 1000) is False
 

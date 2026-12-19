@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 try:
     import gspread  # noqa: F401
 except ImportError:
+
     class _WorksheetNotFound(Exception):
         pass
 
@@ -28,12 +29,8 @@ import gspread as _gspread
 from src import mailSystem
 
 
-class _DummyPurpose:
-    def __init__(self, location):
-        self.location = location
-
-    def judge(self):
-        return "食費"
+def _dummy_classify(*_args, **_kwargs):
+    return "食費"
 
 
 def _setup_discord_recorder(monkeypatch, events):
@@ -68,12 +65,12 @@ def test_update_success_sends_notification_after_write(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is True
     assert events == [
         ("update", "A3:D3"),
-        ("discord", "【正常に書き込みました】\nシート: 1月 (3行目)\n利用先: テスト店\n金額: 1500"),
+        ("discord", "【正常に書き込みました】\n利用先: テスト店"),
     ]
     assert len(messages) == 1
 
@@ -83,7 +80,11 @@ def test_append_success_sends_notification_after_write(monkeypatch):
     _setup_discord_recorder(monkeypatch, events)
 
     worksheet = MagicMock()
-    worksheet.get_all_values.return_value = [["H1"], ["H2"], ["2026/01/01 09:00", "既存", 200, "食費"]]
+    worksheet.get_all_values.return_value = [
+        ["H1"],
+        ["H2"],
+        ["2026/01/01 09:00", "既存", 200, "食費"],
+    ]
     worksheet.append_row.side_effect = lambda _row: events.append(("append_row",))
 
     spreadsheet = MagicMock()
@@ -92,13 +93,12 @@ def test_append_success_sends_notification_after_write(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is True
     assert events[0] == ("append_row",)
     assert events[1][0] == "discord"
-    assert "【正常に書き込みました】" in events[1][1]
-    assert "最終行" in events[1][1]
+    assert events[1][1] == "【正常に書き込みました】\n利用先: テスト店"
 
 
 def test_update_failure_never_sends_success_notification(monkeypatch):
@@ -115,7 +115,7 @@ def test_update_failure_never_sends_success_notification(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is False
     assert len(messages) == 1
@@ -128,7 +128,9 @@ def test_missing_target_and_sheet1_sends_failure_notification(monkeypatch):
     messages = _setup_discord_recorder(monkeypatch, events)
 
     spreadsheet = MagicMock()
-    spreadsheet.worksheet.side_effect = _gspread.exceptions.WorksheetNotFound("not found")
+    spreadsheet.worksheet.side_effect = _gspread.exceptions.WorksheetNotFound(
+        "not found"
+    )
     gc = MagicMock()
     gc.open_by_key.return_value = spreadsheet
 
@@ -159,7 +161,7 @@ def test_fallback_to_sheet1_notifies_only_after_write(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is True
     assert events[0] == ("append_row",)
@@ -187,7 +189,7 @@ def test_fallback_to_sheet1_write_error_sends_failure_not_fallback_success(monke
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1500) is False
     assert len(messages) == 1

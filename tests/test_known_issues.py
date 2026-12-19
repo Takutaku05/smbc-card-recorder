@@ -19,8 +19,6 @@ import gspread
 import pytest
 
 import src.mailSystem as mailSystem
-import src.purpose as purpose_module
-from src.purpose import Purpose
 from tests.conftest import encode_b64url
 
 
@@ -63,7 +61,7 @@ def test_issue13_sheet_write_failure_does_not_mark_message_processed(tmp_path):
 
     with (
         patch("src.mailSystem.mailDisco.MailDisco"),
-        patch("src.mailSystem.purpose.Purpose"),
+        patch("src.mailSystem._classify_purpose", return_value="食費"),
     ):
         mailSystem.check_mail_job()
 
@@ -100,7 +98,7 @@ def test_issue14_failure_notification_sent_after_write_attempt_fails():
     disco.side_effect = lambda msg: (events.append(("notify", msg)), MagicMock())[1]
     with (
         patch("src.mailSystem.mailDisco.MailDisco", disco),
-        patch("src.mailSystem.purpose.Purpose"),
+        patch("src.mailSystem._classify_purpose", return_value="食費"),
     ):
         assert mailSystem.sheet("2026/11/05 12:00", "スーパーA", 1000) is False
 
@@ -117,7 +115,7 @@ def test_issue14_error_notified_when_no_worksheet_exists():
     mailSystem.gc, _ = _gc_with({})
     with (
         patch("src.mailSystem.mailDisco.MailDisco") as disco,
-        patch("src.mailSystem.purpose.Purpose"),
+        patch("src.mailSystem._classify_purpose", return_value=""),
     ):
         assert mailSystem.sheet("2026/11/05 12:00", "スーパーA", 1000) is False
     assert disco.call_args_list == [
@@ -133,9 +131,8 @@ def test_issue15_rows_with_formula_in_column_d_are_not_overwritten():
     mailSystem.gc, _ = _gc_with({"11月": ws})
     with (
         patch("src.mailSystem.mailDisco.MailDisco"),
-        patch("src.mailSystem.purpose.Purpose") as p,
+        patch("src.mailSystem._classify_purpose", return_value="食費"),
     ):
-        p.return_value.judge.return_value = "食費"
         assert mailSystem.sheet("2026/11/05 12:00", "店", 1) is True
     ws.update.assert_not_called()
     ws.append_row.assert_called_once_with(["2026/11/05 12:00", "店", 1, "食費"])
@@ -245,7 +242,7 @@ def test_issue20_na_rows_are_skipped_and_all_missing_fields_notified():
     mailSystem.gc, _ = _gc_with({"Sheet1": ws})
     with (
         patch("src.mailSystem.mailDisco.MailDisco") as disco,
-        patch("src.mailSystem.purpose.Purpose") as p,
+        patch("src.mailSystem._classify_purpose") as p,
     ):
         result = mailSystem.sheet("2026/11/05 12:00", "N/A", "N/A")
     assert result == mailSystem.SHEET_SKIPPED
@@ -274,7 +271,7 @@ def test_issue22_consecutive_writes_reuse_cached_spreadsheet_and_worksheet():
     mailSystem.gc = gc
     with (
         patch("src.mailSystem.mailDisco.MailDisco"),
-        patch("src.mailSystem.purpose.Purpose"),
+        patch("src.mailSystem._classify_purpose", return_value="食費"),
     ):
         mailSystem.sheet("2026/11/05 12:00", "店1", 1)
         mailSystem.sheet("2026/11/06 12:00", "店2", 2)
@@ -359,26 +356,12 @@ def test_issue26_empty_sheet_is_written_to_row1_and_datetime_as_string():
     mailSystem.gc, _ = _gc_with({"11月": ws})
     with (
         patch("src.mailSystem.mailDisco.MailDisco"),
-        patch("src.mailSystem.purpose.Purpose") as p,
+        patch("src.mailSystem._classify_purpose", return_value="食費"),
     ):
-        p.return_value.judge.return_value = "食費"
         mailSystem.sheet("2026/11/05 12:00", "店", 1)
     row = ws.append_row.call_args.args[0]
     assert isinstance(row[0], str)
     ws.update.assert_not_called()
-
-
-def test_issue29_bom_in_categories_csv_loads_first_store(monkeypatch, tmp_path):
-    (tmp_path / "src").mkdir()
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "categories.csv").write_bytes(
-        "スーパーA,スーパーB\n".encode("utf-8-sig")
-    )
-    monkeypatch.setattr(
-        purpose_module, "__file__", str(tmp_path / "src" / "purpose.py")
-    )
-    assert Purpose("スーパーA").judge() == "食費"
-    assert Purpose("スーパーB").judge() == "食費"
 
 
 @pytest.mark.known_issue(29)
@@ -388,12 +371,11 @@ def test_issue29_classification_failure_is_not_notified():
     mailSystem.gc, _ = _gc_with({"11月": ws})
     with (
         patch("src.mailSystem.mailDisco.MailDisco") as disco,
-        patch("src.mailSystem.purpose.Purpose") as p,
+        patch("src.mailSystem._classify_purpose", return_value=""),
     ):
-        p.return_value.judge.return_value = None
         mailSystem.sheet("2026/11/05 12:00", "未登録店", 1)
     assert disco.call_args_list == [
-        call("【正常に書き込みました】\nシート: 11月 (1行目)\n利用先: 未登録店\n金額: 1")
+        call("【正常に書き込みました】\n利用先: 未登録店")
     ]
 
 

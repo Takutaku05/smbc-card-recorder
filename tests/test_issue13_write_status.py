@@ -30,12 +30,8 @@ import gspread as _gspread
 from src import mailSystem
 
 
-class _DummyPurpose:
-    def __init__(self, location):
-        self.location = location
-
-    def judge(self):
-        return "食費"
+def _dummy_classify(*_args, **_kwargs):
+    return "食費"
 
 
 def _make_gmail_service(payload):
@@ -84,7 +80,7 @@ def test_sheet_returns_false_when_update_raises(monkeypatch):
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
     monkeypatch.setattr(mailSystem.mailDisco, "MailDisco", MagicMock())
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1000) is False
@@ -107,7 +103,7 @@ def test_sheet_returns_true_on_successful_write(monkeypatch, all_values, expecte
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
     monkeypatch.setattr(mailSystem.mailDisco, "MailDisco", MagicMock())
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1000) is True
@@ -123,7 +119,7 @@ def test_sheet_returns_true_when_get_all_values_fails_and_append_succeeds(monkey
     gc.open_by_key.return_value = spreadsheet
 
     monkeypatch.setattr(mailSystem, "gc", gc)
-    monkeypatch.setattr(mailSystem.purpose, "Purpose", _DummyPurpose)
+    monkeypatch.setattr(mailSystem, "_classify_purpose", _dummy_classify)
     monkeypatch.setattr(mailSystem.mailDisco, "MailDisco", MagicMock())
 
     assert mailSystem.sheet("2026/01/05 12:00", "テスト店", 1000) is True
