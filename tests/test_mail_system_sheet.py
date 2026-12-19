@@ -76,7 +76,7 @@ class TestSheetWriting:
             assert mailSystem.sheet("2026/05/10 09:00", "未知の店", 500) is True
 
         ws.update.assert_called_once_with(
-            values=[["2026/05/10 09:00", "未知の店", 500, ""]],
+            values=[["2026/05/10 09:00", "未知の店", 500, None]],
             range_name="A3:D3",
         )
 

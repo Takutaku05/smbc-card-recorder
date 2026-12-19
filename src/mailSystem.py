@@ -864,8 +864,9 @@ def sheet(email_time, location, money):
 
         judged_purpose = _classify_purpose(spreadsheet, email_time, location, money)
 
-        # 常に4要素[日時, 場所, 金額, 用途]（未分類時は空文字）
-        data_to_log = [email_time, location, money, judged_purpose]
+        # 常に4要素[日時, 場所, 金額, 用途]
+        # RAW で "" を書くと長さ0の文字列として扱われ CHIP プルダウン表示が消えるため、未分類時は None（JSON null）で空セルを維持する
+        data_to_log = [email_time, location, money, judged_purpose or None]
 
         def _record_in_history():
             if judged_purpose and _current_history is not None:
