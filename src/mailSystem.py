@@ -785,7 +785,6 @@ def sheet(email_time, location, money):
 
         sheet_name = timesheet(email_time)
 
-        actual_sheet_name = sheet_name
         used_fallback_sheet = False
 
         try:
@@ -803,7 +802,6 @@ def sheet(email_time, location, money):
                 else:
                     worksheet = spreadsheet.worksheet("Sheet1")
                     _worksheet_cache["Sheet1"] = worksheet
-                actual_sheet_name = "Sheet1"
                 used_fallback_sheet = True
             except gspread.exceptions.WorksheetNotFound:
                 logger.error(
@@ -821,7 +819,7 @@ def sheet(email_time, location, money):
                 ).send()
             else:
                 mailDisco.MailDisco(
-                    f"【正常に書き込みました】\nシート: {actual_sheet_name} ({written_pos})\n利用先: {location}\n金額: {money}"
+                    f"【正常に書き込みました】\n利用先: {location}"
                 ).send()
 
         purpose_instance = purpose.Purpose(location)

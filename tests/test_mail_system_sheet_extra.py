@@ -185,7 +185,7 @@ class TestSheetNotificationsAndFallback:
         mailSystem.gc, _ = _gc_with({"11月": _ws([])})
         mailSystem.sheet("2026/11/05 12:00", "スーパーA", 100)
         assert disco.call_args_list == [
-            call("【正常に書き込みました】\nシート: 11月 (1行目)\n利用先: スーパーA\n金額: 100")
+            call("【正常に書き込みました】\n利用先: スーパーA")
         ]
         assert disco.return_value.send.call_count == 1
 

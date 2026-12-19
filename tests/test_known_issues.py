@@ -393,7 +393,7 @@ def test_issue29_classification_failure_is_not_notified():
         p.return_value.judge.return_value = None
         mailSystem.sheet("2026/11/05 12:00", "未登録店", 1)
     assert disco.call_args_list == [
-        call("【正常に書き込みました】\nシート: 11月 (1行目)\n利用先: 未登録店\n金額: 1")
+        call("【正常に書き込みました】\n利用先: 未登録店")
     ]
 
 

@@ -53,7 +53,7 @@ class TestSheetWriting:
         gc.open_by_key.assert_called_once_with("test-spreadsheet-id")
         spreadsheet.worksheet.assert_called_once_with("11月")
         mock_disco_cls.assert_called_once_with(
-            "【正常に書き込みました】\nシート: 11月 (4行目)\n利用先: スーパーA\n金額: 1200"
+            "【正常に書き込みました】\n利用先: スーパーA"
         )
         mock_disco_cls.return_value.send.assert_called_once()
         ws.update.assert_called_once_with(
