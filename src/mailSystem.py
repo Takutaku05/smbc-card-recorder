@@ -1056,8 +1056,9 @@ def parse_mail_body(mes_body):
             raw_location = next_line
     utilization_location = raw_location if raw_location else "N/A"
 
+    # 円建てでも「1,234.00JPY」形式で届くことがある。外貨や 0 以外の小数部は円として誤記録しないよう一致させない
     utilization_amount_match = re.search(
-        r"ご?利用金額\s*[:：]?\s*([-−－▲△]?)\s*([\d,]+)\s*円",
+        r"ご?利用金額\s*[:：]?\s*([-−－▲△]?)\s*([\d,]+)(?:\.0+)?\s*(?:円|JPY)",
         mes_body,
     )
     utilization_amount = "N/A"

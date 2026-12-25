@@ -132,7 +132,7 @@ class TestSystemRealisticBodies:
             "ご利用金額：１，０００円",
             "ご利用金額：￥1,000円",
             "ご利用金額：1,000",
-            "ご利用金額：1,000JPY",
+            "ご利用金額：1,000USD",
         ],
     )
     def test_amount_unsupported_formats_become_na(self, body):
